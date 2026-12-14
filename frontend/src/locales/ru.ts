@@ -242,6 +242,7 @@ export default {
     delayStart: "Отложенный старт",
     autoReset: "Авто сброс",
     resetDays: "Дней до сброса",
+    lastScheduledReset: "Последний сброс по расписанию",
     nextReset: "Следующий сброс",
   },
   bulk: {

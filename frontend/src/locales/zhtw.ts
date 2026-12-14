@@ -255,6 +255,7 @@ export default {
     manualResetAt: "手動指定下次重設",
     manualResetEmpty: "選擇日期和時間",
     manualResetHint: "按裝置時區（{timezone}）執行一次，之後恢復所選的自動週期。也可關閉自動重設，只安排單次重設。",
+    lastScheduledReset: "上次定時重設",
     nextReset: "下次重設",
   },
   bulk: {

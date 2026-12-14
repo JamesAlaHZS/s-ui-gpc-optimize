@@ -242,6 +242,7 @@ export default {
     delayStart: "تأخیر شروع",
     autoReset: "بازنشانی خودکار",
     resetDays: "روزهای بازنشانی",
+    lastScheduledReset: "آخرین بازنشانی زمان‌بندی‌شده",
     nextReset: "بازنشانی بعدی",
   },
   bulk: {

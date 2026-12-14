@@ -25,6 +25,7 @@ export interface Client {
   resetMonthlyTime?: string
   resetTimezone?: string
   resetDays?: number
+  lastScheduledReset?: number
   nextReset?: number
   manualResetAt?: number
   totalUp?: number

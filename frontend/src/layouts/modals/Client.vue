@@ -319,6 +319,14 @@
                     /><span class="text-success">{{ totalDown }}</span>
                   </div>
                 </v-col>
+                <v-col cols="12" sm="6" md="4">
+                  <div class="text-medium-emphasis">
+                    {{ $t('client.lastScheduledReset') }}
+                  </div>
+                  <div dir="ltr">
+                    {{ lastScheduledResetFormatted }}
+                  </div>
+                </v-col>
               </v-row>
               <v-row>
                 <v-col>
@@ -595,6 +603,12 @@ export default {
     total() :string { return HumanReadable.sizeFormat(this.client.down + this.client.up) },
     totalUp() :string { return HumanReadable.sizeFormat((this.client.totalUp ?? 0) + this.client.up) },
     totalDown() :string { return HumanReadable.sizeFormat((this.client.totalDown ?? 0) + this.client.down) },
+    lastScheduledResetFormatted() :string {
+      if (!this.client.lastScheduledReset) return '—'
+      const date = new Date(this.client.lastScheduledReset * 1000)
+      const zone = this.monthlyReset && !this.scheduleChanged ? this.client.resetTimezone : undefined
+      return date.toLocaleString(locale, { timeZone: zone, timeZoneName: 'short' })
+    },
     nextResetFormatted() :string {
       if (this.client.manualResetAt) return new Date(this.client.manualResetAt * 1000).toLocaleString(locale)
       if (this.scheduleChanged || this.manualResetChanged) return this.$t('client.resetAfterSave')

@@ -242,6 +242,7 @@ export default {
     delayStart: "Trì hoãn bắt đầu",
     autoReset: "Tự động đặt lại",
     resetDays: "Số ngày đặt lại",
+    lastScheduledReset: "Lần đặt lại theo lịch gần nhất",
     nextReset: "Đặt lại lần sau",
   },
   bulk: {

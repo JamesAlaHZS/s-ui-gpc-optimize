@@ -255,6 +255,7 @@ export default {
     manualResetAt: "Set next reset date",
     manualResetEmpty: "Choose a date and time",
     manualResetHint: "Runs once at the selected time ({timezone}), then resumes the selected automatic schedule. Works with automatic resets off.",
+    lastScheduledReset: "Last scheduled reset",
     nextReset: "Next Reset",
   },
   bulk: {

@@ -52,7 +52,7 @@ func (s *ClientService) prepareClientReset(tx *gorm.DB, client *model.Client, ed
 	client.ResetTimezone = strings.TrimSpace(client.ResetTimezone)
 	var previous model.Client
 	if editing {
-		if err := tx.Select("auto_reset", "delay_start", "reset_monthly_time", "reset_timezone", "next_reset", "manual_reset_at").
+		if err := tx.Select("auto_reset", "delay_start", "reset_monthly_time", "reset_timezone", "next_reset", "manual_reset_at", "last_scheduled_reset").
 			First(&previous, client.Id).Error; err != nil {
 			return err
 		}
@@ -65,6 +65,7 @@ func (s *ClientService) prepareClientReset(tx *gorm.DB, client *model.Client, ed
 	} else {
 		client.ManualResetAt = previous.ManualResetAt
 	}
+	client.LastScheduledReset = previous.LastScheduledReset
 	client.NextReset = previous.NextReset
 	if update.NextReset != nil {
 		client.NextReset = *update.NextReset

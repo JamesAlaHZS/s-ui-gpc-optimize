@@ -133,3 +133,84 @@ func TestSaveAndConsumeManualResetWithoutAutomaticReset(t *testing.T) {
 		t.Fatalf("one-time reset ran again: %+v", got)
 	}
 }
+
+func TestMonthlyResetIsolatesInvalidSchedules(t *testing.T) {
+	for _, delayed := range []bool{false, true} {
+		t.Run(map[bool]string{false: "due", true: "delayed"}[delayed], func(t *testing.T) {
+			db := clientTestDB(t)
+			s := &ClientService{}
+			due := time.Date(2026, 11, 30, 16, 0, 0, 0, time.UTC).Unix()
+			bad := createClient(t, db, &model.Client{Name: "broken", Enable: true, AutoReset: true, DelayStart: delayed, ResetMonthlyTime: "00:00", ResetTimezone: "Invalid/Zone", NextReset: due, Up: 10})
+			good := createClient(t, db, &model.Client{Name: "VPS2", Enable: true, AutoReset: true, ResetMonthlyTime: "00:00", ResetTimezone: "Asia/Shanghai", NextReset: due, Up: 123, Down: 456, TotalUp: 1, TotalDown: 2})
+			if _, err := s.ResetClients(db, due+90); err != nil {
+				t.Fatal(err)
+			}
+			got := reload(t, db, good.Id)
+			if got.LastScheduledReset != due+90 || got.Up != 0 || got.Down != 0 || got.TotalUp != 124 || got.TotalDown != 458 || got.NextReset != time.Date(2026, 12, 31, 16, 0, 0, 0, time.UTC).Unix() {
+				t.Fatalf("missed monthly reset: %+v", got)
+			}
+			if got := reload(t, db, bad.Id); got.Up != 10 || got.NextReset != due || got.DelayStart != delayed {
+				t.Fatalf("invalid schedule modified: %+v", got)
+			}
+			if err := db.Model(good).Update("down", 12).Error; err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.ResetClients(db, due+150); err != nil {
+				t.Fatal(err)
+			}
+			if got := reload(t, db, good.Id); got.LastScheduledReset != due+90 || got.Down != 12 || got.TotalDown != 458 {
+				t.Fatalf("repeat reset: %+v", got)
+			}
+		})
+	}
+}
+
+func TestMonthlyResetCommitFailureRetries(t *testing.T) {
+	db := clientTestDB(t)
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.SetMaxOpenConns(1)
+	s := &ClientService{}
+	client := createClient(t, db, &model.Client{
+		Name: "monthly", Enable: true, AutoReset: true, Up: 12, Down: 34, NextReset: 1,
+		ResetMonthlyTime: "00:00", ResetTimezone: "Asia/Shanghai",
+	})
+	// Defer the constraint violation until COMMIT, after the usage and audit writes.
+	for _, stmt := range []string{
+		"PRAGMA foreign_keys = ON",
+		"CREATE TABLE reset_guard (client_id INTEGER REFERENCES clients(id) DEFERRABLE INITIALLY DEFERRED)",
+		"CREATE TRIGGER fail_reset AFTER INSERT ON changes BEGIN INSERT INTO reset_guard VALUES (-1); END",
+	} {
+		if err := db.Exec(stmt).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.DepleteClients(); err == nil {
+		t.Fatal("lost commit failure")
+	}
+	if got := reload(t, db, client.Id); got.Up != 12 || got.Down != 34 || got.NextReset != 1 || got.LastScheduledReset != 0 {
+		t.Fatalf("failed reset persisted: %+v", got)
+	}
+	if err := db.Exec("DROP TRIGGER fail_reset").Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DepleteClients(); err != nil {
+		t.Fatal(err)
+	}
+	got := reload(t, db, client.Id)
+	if got.Up != 0 || got.Down != 0 || got.TotalUp != 12 || got.TotalDown != 34 || got.LastScheduledReset <= 1 || got.NextReset <= got.LastScheduledReset {
+		t.Fatalf("retry failed: %+v", got)
+	}
+	body, err := json.Marshal(client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Save(db, "edit", body, "localhost"); err != nil {
+		t.Fatal(err)
+	}
+	if after := reload(t, db, client.Id); after.LastScheduledReset != got.LastScheduledReset || after.NextReset != got.NextReset {
+		t.Fatalf("stale form changed schedule: %+v", after)
+	}
+}

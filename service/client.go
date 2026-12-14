@@ -495,16 +495,10 @@ func (s *ClientService) DepleteClients() ([]uint, error) {
 	db := database.GetDB()
 
 	tx := db.Begin()
-	defer func() {
-		if err == nil {
-			tx.Commit()
-			if err1 := db.Exec("PRAGMA wal_checkpoint(FULL)").Error; err1 != nil {
-				logger.Error("Error checkpointing WAL: ", err1.Error())
-			}
-		} else {
-			tx.Rollback()
-		}
-	}()
+	if tx.Error != nil {
+		return nil, tx.Error
+	}
+	defer tx.Rollback()
 
 	// Reset clients
 	inboundIds, err = s.ResetClients(tx, dt)
@@ -547,6 +541,12 @@ func (s *ClientService) DepleteClients() ([]uint, error) {
 		LastUpdate = dt
 	}
 
+	if err = tx.Commit().Error; err != nil {
+		return nil, err
+	}
+	if err := db.Exec("PRAGMA wal_checkpoint(FULL)").Error; err != nil {
+		logger.Error("Error checkpointing WAL: ", err)
+	}
 	return inboundIds, nil
 }
 
@@ -581,9 +581,11 @@ func (s *ClientService) ResetClients(tx *gorm.DB, dt int64) ([]uint, error) {
 		return nil, err
 	}
 	for _, client := range resetClients {
-		if err = advanceClientReset(client, time.Unix(dt, 0)); err != nil {
-			return nil, err
+		if err := advanceClientReset(client, time.Unix(dt, 0)); err != nil {
+			logger.Warning("ResetJob: skipping delayed client ", client.Id, ": ", err)
+			continue
 		}
+		allClients = append(allClients, client)
 		client.DelayStart = false
 		changes = append(changes, model.Changes{
 			DateTime: dt,
@@ -593,7 +595,6 @@ func (s *ClientService) ResetClients(tx *gorm.DB, dt int64) ([]uint, error) {
 			Obj:      clientNameJSON(client.Name),
 		})
 	}
-	allClients = append(allClients, resetClients...)
 	// Persist first-use dates before looking for due one-time resets. Both
 	// operations can apply to a delayed-start client on the same scheduler tick.
 	if len(allClients) > 0 {
@@ -612,16 +613,21 @@ func (s *ClientService) ResetClients(tx *gorm.DB, dt int64) ([]uint, error) {
 	if err != nil {
 		return nil, err
 	}
+	pending := resetClients[:0]
 	for _, client := range resetClients {
 		if client.AutoReset && !client.DelayStart && (client.ResetDays > 0 || client.ResetMonthlyTime != "") {
 			unarmedMonthly := client.ManualResetAt == 0 && client.ResetMonthlyTime != "" && client.NextReset == 0
-			if err = advanceClientReset(client, time.Unix(dt, 0)); err != nil {
-				return nil, err
+			if err := advanceClientReset(client, time.Unix(dt, 0)); err != nil {
+				logger.Warning("ResetJob: skipping client ", client.Id, ": ", err)
+				continue
 			}
 			if unarmedMonthly {
+				pending = append(pending, client)
 				continue
 			}
 		}
+		pending = append(pending, client)
+		client.LastScheduledReset = dt
 		client.ManualResetAt = 0
 		client.TotalUp += client.Up
 		client.TotalDown += client.Down
@@ -641,8 +647,8 @@ func (s *ClientService) ResetClients(tx *gorm.DB, dt int64) ([]uint, error) {
 			inboundIds = common.UnionUintArray(inboundIds, clientInboundIds)
 		}
 	}
-	if len(resetClients) > 0 {
-		err = tx.Save(resetClients).Error
+	if len(pending) > 0 {
+		err = tx.Save(pending).Error
 		if err != nil {
 			return nil, err
 		}
@@ -747,6 +753,7 @@ func (s *ClientService) findInboundsChanges(tx *gorm.DB, client *model.Client, f
 		client.DelayStart = oldClient.DelayStart
 		client.AutoReset = oldClient.AutoReset
 		client.ResetDays = oldClient.ResetDays
+		client.LastScheduledReset = oldClient.LastScheduledReset
 		client.NextReset = oldClient.NextReset
 		client.ManualResetAt = oldClient.ManualResetAt
 		client.ResetMonthlyTime = oldClient.ResetMonthlyTime
